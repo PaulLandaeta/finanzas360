@@ -1,0 +1,1189 @@
+openapi: 3.1.0
+info:
+  title: Finanzas 360 API
+  version: 1.0.0
+  description: >
+    API REST multi-tenant para gestión financiera personal y de emprendimientos.
+    El userId siempre proviene del JWT, nunca del cuerpo. Montos como string decimal.
+servers:
+  - url: /api/v1
+security:
+  - bearerAuth: []
+
+tags:
+  - name: Auth
+  - name: Incomes
+  - name: RecurringIncomes
+  - name: Expenses
+  - name: Categories
+  - name: Dashboard
+  - name: Businesses
+  - name: Loans
+  - name: Debts
+  - name: Stores
+  - name: Subscriptions
+  - name: Services
+  - name: Reports
+
+paths:
+  # ---------------- Auth ----------------
+  /auth/register:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Registro abierto de usuario (FR-047)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/RegisterInput' }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /auth/login:
+    post:
+      tags: [Auth]
+      security: []
+      summary: Inicio de sesión (FR-001)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/LoginInput' }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/AuthResult' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+  /auth/me:
+    get:
+      tags: [Auth]
+      summary: Usuario autenticado
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/User' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  # ---------------- Incomes ----------------
+  /incomes:
+    get:
+      tags: [Incomes]
+      summary: Listar ingresos con filtros (FR-007)
+      parameters:
+        - { in: query, name: source, schema: { $ref: '#/components/schemas/IncomeSource' } }
+        - { in: query, name: categoryId, schema: { type: string, format: uuid } }
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/IncomeStatus' } }
+        - $ref: '#/components/parameters/Month'
+        - $ref: '#/components/parameters/Year'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Income' } }
+                      totalAmount: { $ref: '#/components/schemas/Money' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [Incomes]
+      summary: Crear ingreso (FR-004/005)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/IncomeInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Income' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /incomes/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Incomes]
+      summary: Obtener ingreso
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Income' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Incomes]
+      summary: Editar ingreso (FR-004; recalcula totales FR-045)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/IncomeInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Income' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Incomes]
+      summary: Eliminar ingreso (FR-045)
+      responses:
+        '204': { description: Eliminado }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /incomes/{id}/receive:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Incomes]
+      summary: Marcar ingreso como recibido (FR-006)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Income' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------- Recurring Incomes ----------------
+  /recurring-incomes:
+    get:
+      tags: [RecurringIncomes]
+      summary: Listar plantillas de ingreso recurrente (FR-049)
+      parameters:
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/SubscriptionStatus' } }
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/RecurringIncome' } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [RecurringIncomes]
+      summary: Crear plantilla de ingreso recurrente (FR-049)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringIncomeInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringIncome' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /recurring-incomes/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [RecurringIncomes]
+      summary: Obtener plantilla
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringIncome' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [RecurringIncomes]
+      summary: Editar plantilla — solo afecta a generaciones futuras (FR-053)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringIncomeInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringIncome' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [RecurringIncomes]
+      summary: Cancelar plantilla — no borra los ingresos ya generados (FR-052/FR-054)
+      responses:
+        '204': { description: Cancelada }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /recurring-incomes/{id}/pause:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [RecurringIncomes]
+      summary: Pausar la recurrencia (FR-052)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringIncome' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /recurring-incomes/{id}/resume:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [RecurringIncomes]
+      summary: Reanudar la recurrencia; genera periodos pendientes (FR-051/FR-052)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/RecurringIncome' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /recurring-incomes/{id}/generated:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [RecurringIncomes]
+      summary: Listar ingresos originados por esta plantilla
+      parameters:
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Income' } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------- Expenses ----------------
+  /expenses:
+    get:
+      tags: [Expenses]
+      summary: Listar gastos con filtros (FR-012); forDaughter para US9
+      parameters:
+        - { in: query, name: categoryId, schema: { type: string, format: uuid } }
+        - { in: query, name: type, schema: { $ref: '#/components/schemas/ExpenseType' } }
+        - { in: query, name: businessId, schema: { type: string, format: uuid } }
+        - { in: query, name: forDaughter, schema: { type: boolean } }
+        - $ref: '#/components/parameters/Month'
+        - $ref: '#/components/parameters/Year'
+        - $ref: '#/components/parameters/Page'
+        - $ref: '#/components/parameters/PageSize'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/Page'
+                  - type: object
+                    properties:
+                      data: { type: array, items: { $ref: '#/components/schemas/Expense' } }
+                      totalsByCategory:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            categoryId: { type: string, format: uuid }
+                            categoryName: { type: string }
+                            total: { $ref: '#/components/schemas/Money' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+    post:
+      tags: [Expenses]
+      summary: Crear gasto (FR-009/010/011)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExpenseInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Expense' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /expenses/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Expenses]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Expense' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Expenses]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ExpenseInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Expense' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Expenses]
+      responses:
+        '204': { description: Eliminado }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------- Categories ----------------
+  /categories:
+    get:
+      tags: [Categories]
+      summary: Listar categorías y subcategorías (FR-013)
+      parameters:
+        - { in: query, name: kind, schema: { $ref: '#/components/schemas/CategoryKind' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Category' } } } } }
+    post:
+      tags: [Categories]
+      summary: Crear categoría/subcategoría (FR-013)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryInput' } } } }
+      responses:
+        '201': { description: Creada, content: { application/json: { schema: { $ref: '#/components/schemas/Category' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /categories/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    put:
+      tags: [Categories]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/CategoryInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Category' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Categories]
+      responses:
+        '204': { description: Eliminada }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+
+  # ---------------- Dashboard ----------------
+  /dashboard:
+    get:
+      tags: [Dashboard]
+      summary: Resumen financiero del mes (FR-014–018)
+      parameters:
+        - $ref: '#/components/parameters/Month'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Dashboard' } } } }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+
+  # ---------------- Businesses ----------------
+  /businesses:
+    get:
+      tags: [Businesses]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Business' } } } } }
+    post:
+      tags: [Businesses]
+      summary: Crear emprendimiento (FR-019)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BusinessInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Business' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /businesses/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    put:
+      tags: [Businesses]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/BusinessInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Business' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Businesses]
+      summary: Eliminar (bloqueado si tiene movimientos asociados)
+      responses:
+        '204': { description: Eliminado }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /businesses/{id}/summary:
+    parameters:
+      - { $ref: '#/components/parameters/Id' }
+      - $ref: '#/components/parameters/Month'
+      - $ref: '#/components/parameters/Year'
+    get:
+      tags: [Businesses]
+      summary: Ingresos, gastos y utilidad del emprendimiento por periodo (FR-020)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/BusinessSummary' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /businesses/comparison:
+    get:
+      tags: [Businesses]
+      summary: Comparar utilidad entre emprendimientos (FR-021)
+      parameters:
+        - $ref: '#/components/parameters/Month'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/BusinessSummary' }
+
+  # ---------------- Loans ----------------
+  /loans:
+    get:
+      tags: [Loans]
+      summary: Listar préstamos (estado derivado incluye OVERDUE) (FR-022/025)
+      parameters:
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/LoanStatus' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Loan' } } } } }
+    post:
+      tags: [Loans]
+      summary: Registrar préstamo (FR-022)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoanInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Loan' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /loans/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Loans]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Loan' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    put:
+      tags: [Loans]
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoanInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Loan' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /loans/{id}/payments:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Loans]
+      summary: Registrar pago parcial (FR-023/024). Rechaza si excede saldo (409).
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/LoanPaymentInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Loan' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /loans/{id}/refinance:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Loans]
+      summary: Refinanciar (FR-048). Cierra el origen (REFINANCED) y crea uno nuevo.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                dueDate: { type: string, format: date }
+                interestType: { $ref: '#/components/schemas/InterestType' }
+                interestValue: { $ref: '#/components/schemas/Money' }
+                notes: { type: string }
+              required: [dueDate, interestType, interestValue]
+      responses:
+        '201': { description: Nuevo préstamo creado, content: { application/json: { schema: { $ref: '#/components/schemas/Loan' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /loans/summary:
+    get:
+      tags: [Loans]
+      summary: Total por cobrar e interés esperado; préstamos vencidos (FR-027)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/LoanSummary' } } } }
+
+  # ---------------- Stores ----------------
+  /stores:
+    get:
+      tags: [Stores]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Store' } } } } }
+    post:
+      tags: [Stores]
+      summary: Crear tienda (FR-028)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/StoreInput' } } } }
+      responses:
+        '201': { description: Creada, content: { application/json: { schema: { $ref: '#/components/schemas/Store' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /stores/{id}/products:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Stores]
+      summary: Productos de la tienda (incluye flag lowStock) (FR-029/033)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Product' } } } } }
+    post:
+      tags: [Stores]
+      summary: Crear producto (FR-029)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ProductInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Product' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /stores/{id}/sales:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Stores]
+      summary: Registrar venta; descuenta stock (FR-030/031/032). 409 si stock insuficiente.
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SaleInput' } } } }
+      responses:
+        '201': { description: Venta registrada, content: { application/json: { schema: { $ref: '#/components/schemas/Sale' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /stores/comparison:
+    get:
+      tags: [Stores]
+      summary: Comparar utilidad por tienda (FR-032)
+      parameters:
+        - $ref: '#/components/parameters/Month'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/StoreSummary' }
+
+  # ---------------- Subscriptions ----------------
+  /subscriptions:
+    get:
+      tags: [Subscriptions]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Subscription' } } } } }
+    post:
+      tags: [Subscriptions]
+      summary: Crear suscripción (FR-034)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionInput' } } } }
+      responses:
+        '201': { description: Creada, content: { application/json: { schema: { $ref: '#/components/schemas/Subscription' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /subscriptions/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    put:
+      tags: [Subscriptions]
+      summary: Editar / cancelar / pausar (FR-036)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Subscription' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /subscriptions/summary:
+    get:
+      tags: [Subscriptions]
+      summary: Gasto mensual total y próximos vencimientos (FR-035)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/SubscriptionSummary' } } } }
+
+  # ---------------- Services ----------------
+  /services:
+    get:
+      tags: [Services]
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/HouseholdService' } } } } }
+    post:
+      tags: [Services]
+      summary: Crear servicio del hogar (FR-037)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/HouseholdService' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /services/{id}/payments:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Services]
+      summary: Histórico de pagos del servicio (FR-038)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/ServicePayment' } } } } }
+    post:
+      tags: [Services]
+      summary: Registrar pago/vencimiento del servicio (FR-037)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ServicePaymentInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/ServicePayment' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /services/payments/{id}/pay:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Services]
+      summary: Marcar pago como pagado (FR-038)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ServicePayment' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /services/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    patch:
+      tags: [Services]
+      summary: Editar servicio, incluida la recurrencia (FR-062)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ServiceInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/HouseholdService' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Services]
+      summary: Eliminar servicio
+      responses:
+        '204': { description: Eliminado }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /services/payments/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    patch:
+      tags: [Services]
+      summary: Ajustar el monto de un pago PENDING (servicios variables, FR-063)
+      requestBody: { required: true, content: { application/json: { schema: { type: object, properties: { amount: { $ref: '#/components/schemas/Money' } }, required: [amount] } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/ServicePayment' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------- Debts (por pagar) ----------------
+  /debts:
+    get:
+      tags: [Debts]
+      summary: Listar deudas (FR-057)
+      parameters:
+        - { in: query, name: status, schema: { $ref: '#/components/schemas/DebtStatus' } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/Debt' } } } } }
+    post:
+      tags: [Debts]
+      summary: Registrar deuda / financiamiento (FR-057)
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DebtInput' } } } }
+      responses:
+        '201': { description: Creado, content: { application/json: { schema: { $ref: '#/components/schemas/Debt' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+  /debts/summary:
+    get:
+      tags: [Debts]
+      summary: Saldo total, cuota mensual y próximas cuotas (FR-061)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DebtSummary' } } } }
+  /debts/{id}:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Debts]
+      summary: Detalle de deuda (saldo y cuotas pagadas calculados)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Debt' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+    patch:
+      tags: [Debts]
+      summary: Editar deuda
+      requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/DebtInput' } } } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Debt' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '404': { $ref: '#/components/responses/NotFound' }
+    delete:
+      tags: [Debts]
+      summary: Cancelar deuda (no borra cuotas, FR-058)
+      responses:
+        '204': { description: Cancelada }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /debts/{id}/pause:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Debts]
+      summary: Pausar la generación de cuotas (FR-058)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Debt' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /debts/{id}/resume:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    post:
+      tags: [Debts]
+      summary: Reanudar la generación de cuotas (FR-058)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/Debt' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /debts/{id}/payments:
+    parameters: [ { $ref: '#/components/parameters/Id' } ]
+    get:
+      tags: [Debts]
+      summary: Cuotas de la deuda
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/DebtPayment' } } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /debts/payments/{paymentId}/pay:
+    parameters: [ { in: path, name: paymentId, required: true, schema: { type: string, format: uuid } } ]
+    post:
+      tags: [Debts]
+      summary: Marcar cuota como pagada; completa la deuda si era la última (FR-060)
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/DebtPayment' } } } }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  # ---------------- Reports ----------------
+  /reports/monthly:
+    get:
+      tags: [Reports]
+      summary: Reporte mensual consolidado (FR-041/042)
+      parameters:
+        - $ref: '#/components/parameters/Month'
+        - $ref: '#/components/parameters/Year'
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { $ref: '#/components/schemas/MonthlyReport' } } } }
+  /reports/comparison:
+    get:
+      tags: [Reports]
+      summary: Comparativo de tendencias entre periodos (FR-042)
+      parameters:
+        - { in: query, name: fromMonth, required: true, schema: { type: integer } }
+        - { in: query, name: fromYear, required: true, schema: { type: integer } }
+        - { in: query, name: toMonth, required: true, schema: { type: integer } }
+        - { in: query, name: toYear, required: true, schema: { type: integer } }
+      responses:
+        '200': { description: OK, content: { application/json: { schema: { type: array, items: { $ref: '#/components/schemas/MonthlyReport' } } } } }
+  /reports/export:
+    get:
+      tags: [Reports]
+      summary: Exportar reporte mensual a PDF o Excel (FR-043)
+      parameters:
+        - $ref: '#/components/parameters/Month'
+        - $ref: '#/components/parameters/Year'
+        - { in: query, name: format, required: true, schema: { type: string, enum: [pdf, xlsx] } }
+      responses:
+        '200':
+          description: Archivo binario
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            application/vnd.openxmlformats-officedocument.spreadsheetml.sheet: { schema: { type: string, format: binary } }
+
+components:
+  securitySchemes:
+    bearerAuth: { type: http, scheme: bearer, bearerFormat: JWT }
+
+  parameters:
+    Id: { in: path, name: id, required: true, schema: { type: string, format: uuid } }
+    Month: { in: query, name: month, schema: { type: integer, minimum: 1, maximum: 12 } }
+    Year: { in: query, name: year, schema: { type: integer, minimum: 2000, maximum: 2100 } }
+    Page: { in: query, name: page, schema: { type: integer, minimum: 1, default: 1 } }
+    PageSize: { in: query, name: pageSize, schema: { type: integer, minimum: 1, maximum: 100, default: 20 } }
+
+  responses:
+    ValidationError:
+      description: Entrada inválida
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Unauthenticated:
+      description: No autenticado
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    NotFound:
+      description: No encontrado (o no pertenece al usuario)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+    Conflict:
+      description: Conflicto de negocio (stock insuficiente, pago excede saldo, dependencias)
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+
+  schemas:
+    Money:
+      type: string
+      description: Monto decimal exacto en string (p. ej. "1500.00"). Nunca float.
+      pattern: '^-?\d+(\.\d{1,2})?$'
+      example: "1500.00"
+
+    Error:
+      type: object
+      properties:
+        error:
+          type: object
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object, additionalProperties: true }
+          required: [code, message]
+      required: [error]
+
+    Page:
+      type: object
+      properties:
+        page: { type: integer }
+        pageSize: { type: integer }
+        total: { type: integer }
+
+    # Enums
+    IncomeSource: { type: string, enum: [TEACHING, FREELANCE, STORE, LOAN, BUSINESS, OTHER] }
+    IncomeStatus: { type: string, enum: [RECEIVED, PENDING] }
+    ExpenseType: { type: string, enum: [PERSONAL, FAMILY, BUSINESS] }
+    CategoryKind: { type: string, enum: [INCOME, EXPENSE, BOTH] }
+    BusinessStatus: { type: string, enum: [ACTIVE, INACTIVE] }
+    InterestType: { type: string, enum: [FIXED, PERCENTAGE] }
+    LoanStatus: { type: string, enum: [ACTIVE, PAID, OVERDUE, REFINANCED] }
+    StoreStatus: { type: string, enum: [ACTIVE, INACTIVE] }
+    SubscriptionFrequency: { type: string, enum: [MONTHLY, ANNUAL, WEEKLY] }
+    SubscriptionStatus: { type: string, enum: [ACTIVE, PAUSED, CANCELLED] }
+    DebtStatus: { type: string, enum: [ACTIVE, PAUSED, PAID, CANCELLED] }
+    ServicePaymentStatus: { type: string, enum: [PENDING, PAID] }
+    PaymentMethod: { type: string, enum: [CASH, BANK_TRANSFER, CARD, QR, OTHER] }
+
+    # Auth
+    RegisterInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        email: { type: string, format: email }
+        password: { type: string, minLength: 8 }
+      required: [name, email, password]
+    LoginInput:
+      type: object
+      properties:
+        email: { type: string, format: email }
+        password: { type: string }
+      required: [email, password]
+    AuthResult:
+      type: object
+      properties:
+        token: { type: string }
+        user: { $ref: '#/components/schemas/User' }
+      required: [token, user]
+    User:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        email: { type: string, format: email }
+        currency: { type: string, default: BOB }
+        createdAt: { type: string, format: date-time }
+
+    # Income
+    IncomeInput:
+      type: object
+      properties:
+        source: { $ref: '#/components/schemas/IncomeSource' }
+        categoryId: { type: string, format: uuid, nullable: true }
+        amount: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+        description: { type: string, nullable: true }
+        paymentMethod: { $ref: '#/components/schemas/PaymentMethod' }
+        status: { $ref: '#/components/schemas/IncomeStatus' }
+        businessId: { type: string, format: uuid, nullable: true }
+      required: [source, amount, date, paymentMethod, status]
+    Income:
+      allOf:
+        - $ref: '#/components/schemas/IncomeInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            recurringIncomeId: { type: string, format: uuid, nullable: true, readOnly: true }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    # RecurringIncome
+    RecurringIncomeInput:
+      type: object
+      properties:
+        source: { $ref: '#/components/schemas/IncomeSource' }
+        categoryId: { type: string, format: uuid, nullable: true }
+        amount: { $ref: '#/components/schemas/Money' }
+        description: { type: string, nullable: true }
+        paymentMethod: { $ref: '#/components/schemas/PaymentMethod' }
+        businessId: { type: string, format: uuid, nullable: true }
+        frequency: { $ref: '#/components/schemas/SubscriptionFrequency' }
+        startDate: { type: string, format: date }
+        endDate: { type: string, format: date, nullable: true }
+      required: [source, amount, paymentMethod, frequency, startDate]
+    RecurringIncome:
+      allOf:
+        - $ref: '#/components/schemas/RecurringIncomeInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            nextRunDate: { type: string, format: date, readOnly: true }
+            lastGeneratedDate: { type: string, format: date, nullable: true, readOnly: true }
+            status: { $ref: '#/components/schemas/SubscriptionStatus' }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    # Expense
+    ExpenseInput:
+      type: object
+      properties:
+        categoryId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+        description: { type: string, nullable: true }
+        paymentMethod: { $ref: '#/components/schemas/PaymentMethod' }
+        type: { $ref: '#/components/schemas/ExpenseType' }
+        businessId: { type: string, format: uuid, nullable: true }
+        storeId: { type: string, format: uuid, nullable: true }
+        forDaughter: { type: boolean, default: false }
+      required: [categoryId, amount, date, paymentMethod, type]
+    Expense:
+      allOf:
+        - $ref: '#/components/schemas/ExpenseInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+
+    # Category
+    CategoryInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        kind: { $ref: '#/components/schemas/CategoryKind' }
+        parentId: { type: string, format: uuid, nullable: true }
+      required: [name, kind]
+    Category:
+      allOf:
+        - $ref: '#/components/schemas/CategoryInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+
+    # Dashboard
+    Dashboard:
+      type: object
+      properties:
+        month: { type: integer }
+        year: { type: integer }
+        totalIncome: { $ref: '#/components/schemas/Money' }
+        totalExpense: { $ref: '#/components/schemas/Money' }
+        netBalance: { $ref: '#/components/schemas/Money' }
+        incomeByNature:
+          type: object
+          properties:
+            personal: { $ref: '#/components/schemas/Money' }
+            labor: { $ref: '#/components/schemas/Money' }
+            business: { $ref: '#/components/schemas/Money' }
+        incomeBySource:
+          type: array
+          items: { type: object, properties: { source: { $ref: '#/components/schemas/IncomeSource' }, total: { $ref: '#/components/schemas/Money' } } }
+        expenseByCategory:
+          type: array
+          items: { type: object, properties: { categoryId: { type: string }, categoryName: { type: string }, total: { $ref: '#/components/schemas/Money' } } }
+        topBusinesses:
+          type: array
+          items: { $ref: '#/components/schemas/BusinessSummary' }
+        totalLent: { $ref: '#/components/schemas/Money' }
+        totalReceivable: { $ref: '#/components/schemas/Money' }
+        upcomingServicePayments:
+          type: array
+          items: { $ref: '#/components/schemas/ServicePayment' }
+        upcomingSubscriptions:
+          type: array
+          items: { $ref: '#/components/schemas/Subscription' }
+
+    # Business
+    BusinessInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        type: { type: string }
+        description: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/BusinessStatus' }
+      required: [name, type, status]
+    Business:
+      allOf:
+        - $ref: '#/components/schemas/BusinessInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+    BusinessSummary:
+      type: object
+      properties:
+        businessId: { type: string, format: uuid }
+        name: { type: string }
+        totalIncome: { $ref: '#/components/schemas/Money' }
+        totalExpense: { $ref: '#/components/schemas/Money' }
+        profit: { $ref: '#/components/schemas/Money' }
+
+    # Loan
+    LoanInput:
+      type: object
+      properties:
+        borrower: { type: string, minLength: 1 }
+        principal: { $ref: '#/components/schemas/Money' }
+        interestType: { $ref: '#/components/schemas/InterestType' }
+        interestValue: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+        dueDate: { type: string, format: date }
+        notes: { type: string, nullable: true }
+      required: [borrower, principal, interestType, interestValue, date, dueDate]
+    Loan:
+      allOf:
+        - $ref: '#/components/schemas/LoanInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            status: { $ref: '#/components/schemas/LoanStatus' }
+            paidAmount: { $ref: '#/components/schemas/Money' }
+            pendingBalance: { $ref: '#/components/schemas/Money' }
+            expectedInterest: { $ref: '#/components/schemas/Money' }
+            refinancedFromId: { type: string, format: uuid, nullable: true }
+            payments:
+              type: array
+              items: { $ref: '#/components/schemas/LoanPayment' }
+            createdAt: { type: string, format: date-time }
+    LoanPaymentInput:
+      type: object
+      properties:
+        amount: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+        paymentMethod: { $ref: '#/components/schemas/PaymentMethod' }
+        note: { type: string, nullable: true }
+      required: [amount, date, paymentMethod]
+    LoanPayment:
+      allOf:
+        - $ref: '#/components/schemas/LoanPaymentInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            loanId: { type: string, format: uuid }
+    LoanSummary:
+      type: object
+      properties:
+        totalReceivable: { $ref: '#/components/schemas/Money' }
+        totalExpectedInterest: { $ref: '#/components/schemas/Money' }
+        overdueLoans:
+          type: array
+          items: { $ref: '#/components/schemas/Loan' }
+
+    # Store / Product / Sale
+    StoreInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        description: { type: string, nullable: true }
+        status: { $ref: '#/components/schemas/StoreStatus' }
+      required: [name, status]
+    Store:
+      allOf:
+        - $ref: '#/components/schemas/StoreInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            createdAt: { type: string, format: date-time }
+    ProductInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        category: { type: string, nullable: true }
+        purchasePrice: { $ref: '#/components/schemas/Money' }
+        salePrice: { $ref: '#/components/schemas/Money' }
+        currentStock: { type: integer, minimum: 0 }
+        minStock: { type: integer, minimum: 0 }
+      required: [name, purchasePrice, salePrice, currentStock, minStock]
+    Product:
+      allOf:
+        - $ref: '#/components/schemas/ProductInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            storeId: { type: string, format: uuid }
+            lowStock: { type: boolean }
+    SaleInput:
+      type: object
+      properties:
+        productId: { type: string, format: uuid }
+        quantity: { type: integer, minimum: 1 }
+        date: { type: string, format: date }
+      required: [productId, quantity, date]
+    Sale:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        storeId: { type: string, format: uuid }
+        productId: { type: string, format: uuid }
+        quantity: { type: integer }
+        unitPrice: { $ref: '#/components/schemas/Money' }
+        unitCost: { $ref: '#/components/schemas/Money' }
+        total: { $ref: '#/components/schemas/Money' }
+        profit: { $ref: '#/components/schemas/Money' }
+        date: { type: string, format: date }
+    StoreSummary:
+      type: object
+      properties:
+        storeId: { type: string, format: uuid }
+        name: { type: string }
+        totalSales: { $ref: '#/components/schemas/Money' }
+        totalProfit: { $ref: '#/components/schemas/Money' }
+
+    # Subscription
+    SubscriptionInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        category: { type: string, nullable: true }
+        amount: { $ref: '#/components/schemas/Money' }
+        frequency: { $ref: '#/components/schemas/SubscriptionFrequency' }
+        nextPaymentDate: { type: string, format: date }
+        paymentMethod: { $ref: '#/components/schemas/PaymentMethod' }
+        status: { $ref: '#/components/schemas/SubscriptionStatus' }
+      required: [name, amount, frequency, nextPaymentDate, paymentMethod, status]
+    Subscription:
+      allOf:
+        - $ref: '#/components/schemas/SubscriptionInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            monthlyCost: { $ref: '#/components/schemas/Money' }
+    SubscriptionSummary:
+      type: object
+      properties:
+        totalMonthlyCost: { $ref: '#/components/schemas/Money' }
+        upcoming:
+          type: array
+          items: { $ref: '#/components/schemas/Subscription' }
+
+    # Service
+    ServiceInput:
+      type: object
+      properties:
+        name: { type: string, minLength: 1 }
+        recurring: { type: boolean, default: false }
+        frequency: { $ref: '#/components/schemas/SubscriptionFrequency' }
+        defaultAmount: { $ref: '#/components/schemas/Money' }
+        variableAmount: { type: boolean, default: false }
+        startDate: { type: string, format: date }
+      required: [name]
+    HouseholdService:
+      allOf:
+        - $ref: '#/components/schemas/ServiceInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            nextDueDate: { type: string, format: date, nullable: true, readOnly: true }
+    ServicePaymentInput:
+      type: object
+      properties:
+        amount: { $ref: '#/components/schemas/Money' }
+        dueDate: { type: string, format: date }
+      required: [amount, dueDate]
+    ServicePayment:
+      allOf:
+        - $ref: '#/components/schemas/ServicePaymentInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            serviceId: { type: string, format: uuid }
+            serviceName: { type: string }
+            paidDate: { type: string, format: date, nullable: true }
+            status: { $ref: '#/components/schemas/ServicePaymentStatus' }
+
+    # Debt (por pagar)
+    DebtInput:
+      type: object
+      properties:
+        creditor: { type: string, minLength: 1 }
+        description: { type: string, nullable: true }
+        principal: { $ref: '#/components/schemas/Money' }
+        interestRate: { type: string, nullable: true }
+        installmentAmount: { $ref: '#/components/schemas/Money' }
+        installments: { type: integer, minimum: 1 }
+        frequency: { $ref: '#/components/schemas/SubscriptionFrequency' }
+        startDate: { type: string, format: date }
+      required: [creditor, principal, installmentAmount, installments, startDate]
+    Debt:
+      allOf:
+        - $ref: '#/components/schemas/DebtInput'
+        - type: object
+          properties:
+            id: { type: string, format: uuid }
+            currency: { type: string }
+            nextDueDate: { type: string, format: date, readOnly: true }
+            status: { $ref: '#/components/schemas/DebtStatus' }
+            outstanding: { $ref: '#/components/schemas/Money' }
+            paidInstallments: { type: integer, readOnly: true }
+    DebtPayment:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        debtId: { type: string, format: uuid }
+        amount: { $ref: '#/components/schemas/Money' }
+        currency: { type: string }
+        dueDate: { type: string, format: date }
+        paidDate: { type: string, format: date, nullable: true }
+        status: { $ref: '#/components/schemas/ServicePaymentStatus' }
+        note: { type: string, nullable: true }
+    DebtSummary:
+      type: object
+      properties:
+        totalOutstanding: { $ref: '#/components/schemas/Money' }
+        monthlyTotal: { $ref: '#/components/schemas/Money' }
+        activeCount: { type: integer }
+        upcoming:
+          type: array
+          items: { $ref: '#/components/schemas/DebtPayment' }
+
+    # Reports
+    MonthlyReport:
+      type: object
+      properties:
+        month: { type: integer }
+        year: { type: integer }
+        balance:
+          type: object
+          properties:
+            totalIncome: { $ref: '#/components/schemas/Money' }
+            totalExpense: { $ref: '#/components/schemas/Money' }
+            netBalance: { $ref: '#/components/schemas/Money' }
+        incomeBySource:
+          type: array
+          items: { type: object, properties: { source: { type: string }, total: { $ref: '#/components/schemas/Money' } } }
+        expenseByCategory:
+          type: array
+          items: { type: object, properties: { categoryName: { type: string }, total: { $ref: '#/components/schemas/Money' } } }
+        businessProfit:
+          type: array
+          items: { $ref: '#/components/schemas/BusinessSummary' }
+        storeProfit:
+          type: array
+          items: { $ref: '#/components/schemas/StoreSummary' }
+        activeLoans:
+          type: array
+          items: { $ref: '#/components/schemas/Loan' }
+        overdueLoans:
+          type: array
+          items: { $ref: '#/components/schemas/Loan' }
+        activeSubscriptions:
+          type: array
+          items: { $ref: '#/components/schemas/Subscription' }

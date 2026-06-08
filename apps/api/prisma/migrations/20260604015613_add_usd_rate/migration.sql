@@ -1,0 +1,2 @@
+-- AlterTable
+ALTER TABLE "User" ADD COLUMN     "usdRate" DECIMAL(14,4) NOT NULL DEFAULT 6.96;

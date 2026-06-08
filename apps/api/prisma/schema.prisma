@@ -1,0 +1,480 @@
+// Finanzas 360 — esquema Prisma (PostgreSQL). Ver specs/001-finanzas-360-mvp/data-model.md.
+// Montos monetarios: Decimal @db.Decimal(14,2) → NUMERIC(14,2). Nunca float.
+// Las restricciones CHECK (amount > 0, stock >= 0, dueDate >= date) se añaden en la migración SQL
+// (Prisma no las declara en el schema); ver prisma/migrations.
+
+generator client {
+  provider      = "prisma-client-js"
+  binaryTargets = ["native", "linux-musl-arm64-openssl-3.0.x", "linux-musl-openssl-3.0.x"]
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum IncomeSource {
+  TEACHING
+  FREELANCE
+  STORE
+  LOAN
+  BUSINESS
+  OTHER
+}
+
+enum IncomeStatus {
+  RECEIVED
+  PENDING
+}
+
+enum ExpenseType {
+  PERSONAL
+  FAMILY
+  BUSINESS
+}
+
+enum AccountType {
+  BANK
+  WALLET
+  CASH
+}
+
+enum CategoryKind {
+  INCOME
+  EXPENSE
+  BOTH
+}
+
+enum BusinessStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum InterestType {
+  FIXED
+  PERCENTAGE
+}
+
+enum LoanStatus {
+  ACTIVE
+  PAID
+  OVERDUE
+  REFINANCED
+}
+
+enum StoreStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum SubscriptionFrequency {
+  MONTHLY
+  ANNUAL
+  WEEKLY
+}
+
+enum SubscriptionStatus {
+  ACTIVE
+  PAUSED
+  CANCELLED
+}
+
+enum ServicePaymentStatus {
+  PENDING
+  PAID
+}
+
+// Estado de una deuda/pasivo del usuario (US13: hipotecas, créditos de auto, etc.).
+enum DebtStatus {
+  ACTIVE
+  PAUSED
+  PAID
+  CANCELLED
+}
+
+enum PaymentMethod {
+  CASH
+  BANK_TRANSFER
+  CARD
+  QR
+  OTHER
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+model User {
+  id           String   @id @default(uuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  currency     String   @default("BOB")
+  usdRate      Decimal  @default("6.96") @db.Decimal(14, 4)
+  createdAt    DateTime @default(now())
+
+  categories       Category[]
+  incomes          Income[]
+  recurringIncomes RecurringIncome[]
+  expenses         Expense[]
+  businesses       Business[]
+  loans            Loan[]
+  stores           Store[]
+  subscriptions    Subscription[]
+  services         HouseholdService[]
+  debts            Debt[]
+  accounts         Account[]
+  auditLogs        AuditLog[]
+}
+
+// Cuenta/banco/billetera del usuario: su capital. Los ingresos entran y los gastos salen de aquí.
+model Account {
+  id        String      @id @default(uuid())
+  userId    String
+  name      String
+  type      AccountType @default(BANK)
+  currency  String      @default("BOB")
+  createdAt DateTime    @default(now())
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  incomes          Income[]
+  recurringIncomes RecurringIncome[]
+  expenses         Expense[]
+
+  @@unique([userId, name])
+  @@index([userId])
+}
+
+model Category {
+  id        String       @id @default(uuid())
+  userId    String
+  name      String
+  kind      CategoryKind
+  parentId  String?
+  createdAt DateTime     @default(now())
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  parent           Category?         @relation("CategoryToSubcategory", fields: [parentId], references: [id])
+  children         Category[]        @relation("CategoryToSubcategory")
+  incomes          Income[]
+  recurringIncomes RecurringIncome[]
+  expenses         Expense[]
+
+  @@unique([userId, parentId, name])
+  @@index([userId])
+}
+
+model Income {
+  id                String        @id @default(uuid())
+  userId            String
+  source            IncomeSource
+  categoryId        String?
+  amount            Decimal       @db.Decimal(14, 2)
+  currency          String        @default("BOB")
+  date              DateTime      @db.Date
+  description       String?
+  paymentMethod     PaymentMethod
+  status            IncomeStatus  @default(PENDING)
+  businessId        String?
+  accountId         String?
+  recurringIncomeId String?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
+
+  user      User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category  Category?        @relation(fields: [categoryId], references: [id])
+  business  Business?        @relation(fields: [businessId], references: [id])
+  account   Account?         @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  recurring RecurringIncome? @relation(fields: [recurringIncomeId], references: [id], onDelete: SetNull)
+
+  @@unique([recurringIncomeId, date])
+  @@index([userId, date])
+  @@index([userId, source])
+  @@index([userId, status])
+  @@index([accountId])
+  @@index([recurringIncomeId])
+}
+
+// Plantilla que autogenera Income periódicos (US11, FR-049–FR-056).
+// Ver specs/001-finanzas-360-mvp/extensions/recurring-income.md.
+model RecurringIncome {
+  id                String                @id @default(uuid())
+  userId            String
+  source            IncomeSource
+  categoryId        String?
+  amount            Decimal               @db.Decimal(14, 2)
+  currency          String                @default("BOB")
+  description       String?
+  paymentMethod     PaymentMethod
+  businessId        String?
+  accountId         String?
+  frequency         SubscriptionFrequency
+  startDate         DateTime              @db.Date
+  endDate           DateTime?             @db.Date
+  nextRunDate       DateTime              @db.Date
+  lastGeneratedDate DateTime?             @db.Date
+  status            SubscriptionStatus    @default(ACTIVE)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category? @relation(fields: [categoryId], references: [id])
+  business Business? @relation(fields: [businessId], references: [id])
+  account  Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  incomes  Income[]
+
+  @@index([userId, status])
+  @@index([status, nextRunDate])
+}
+
+model Expense {
+  id            String        @id @default(uuid())
+  userId        String
+  categoryId    String
+  amount        Decimal       @db.Decimal(14, 2)
+  currency      String        @default("BOB")
+  date          DateTime      @db.Date
+  description   String?
+  paymentMethod PaymentMethod
+  type          ExpenseType
+  businessId    String?
+  storeId       String?
+  accountId     String?
+  forDaughter   Boolean       @default(false)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  category Category  @relation(fields: [categoryId], references: [id])
+  business Business? @relation(fields: [businessId], references: [id])
+  store    Store?    @relation(fields: [storeId], references: [id])
+  account  Account?  @relation(fields: [accountId], references: [id], onDelete: SetNull)
+
+  @@index([userId, date])
+  @@index([userId, categoryId])
+  @@index([userId, type])
+  @@index([userId, forDaughter])
+  @@index([accountId])
+}
+
+model Business {
+  id          String         @id @default(uuid())
+  userId      String
+  name        String
+  type        String
+  description String?
+  status      BusinessStatus @default(ACTIVE)
+  createdAt   DateTime       @default(now())
+
+  user             User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  incomes          Income[]
+  recurringIncomes RecurringIncome[]
+  expenses         Expense[]
+
+  @@index([userId])
+}
+
+model Loan {
+  id               String       @id @default(uuid())
+  userId           String
+  borrower         String
+  principal        Decimal      @db.Decimal(14, 2)
+  currency         String       @default("BOB")
+  interestType     InterestType
+  interestValue    Decimal      @db.Decimal(14, 4)
+  date             DateTime     @db.Date
+  dueDate          DateTime     @db.Date
+  status           LoanStatus   @default(ACTIVE)
+  notes            String?
+  refinancedFromId String?      @unique
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  refinancedFrom Loan?         @relation("LoanRefinance", fields: [refinancedFromId], references: [id])
+  refinancedTo   Loan?         @relation("LoanRefinance")
+  payments       LoanPayment[]
+
+  @@index([userId, status])
+}
+
+model LoanPayment {
+  id            String        @id @default(uuid())
+  loanId        String
+  amount        Decimal       @db.Decimal(14, 2)
+  date          DateTime      @db.Date
+  paymentMethod PaymentMethod
+  note          String?
+  createdAt     DateTime      @default(now())
+
+  loan Loan @relation(fields: [loanId], references: [id], onDelete: Cascade)
+
+  @@index([loanId])
+}
+
+model Store {
+  id          String      @id @default(uuid())
+  userId      String
+  name        String
+  description String?
+  status      StoreStatus @default(ACTIVE)
+  createdAt   DateTime    @default(now())
+
+  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products Product[]
+  sales    Sale[]
+  expenses Expense[]
+
+  @@index([userId])
+}
+
+model Product {
+  id            String   @id @default(uuid())
+  storeId       String
+  name          String
+  category      String?
+  purchasePrice Decimal  @db.Decimal(14, 2)
+  salePrice     Decimal  @db.Decimal(14, 2)
+  currentStock  Int
+  minStock      Int      @default(0)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  store Store  @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  sales Sale[]
+
+  @@index([storeId])
+}
+
+model Sale {
+  id        String   @id @default(uuid())
+  storeId   String
+  productId String
+  quantity  Int
+  unitPrice Decimal  @db.Decimal(14, 2)
+  unitCost  Decimal  @db.Decimal(14, 2)
+  total     Decimal  @db.Decimal(14, 2)
+  date      DateTime @db.Date
+  createdAt DateTime @default(now())
+
+  store   Store   @relation(fields: [storeId], references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@index([storeId, date])
+}
+
+model Subscription {
+  id              String                @id @default(uuid())
+  userId          String
+  name            String
+  category        String?
+  amount          Decimal               @db.Decimal(14, 2)
+  currency        String                @default("BOB")
+  frequency       SubscriptionFrequency
+  nextPaymentDate DateTime              @db.Date
+  paymentMethod   PaymentMethod
+  status          SubscriptionStatus    @default(ACTIVE)
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+}
+
+model HouseholdService {
+  id             String                 @id @default(uuid())
+  userId         String
+  name           String
+  // Recurrencia (US12): si recurring=true, autogenera un ServicePayment PENDING cada periodo.
+  recurring      Boolean                @default(false)
+  frequency      SubscriptionFrequency?
+  // Monto estimado/fijo para la generación (>0). En variables (luz/agua) es la estimación a ajustar.
+  defaultAmount  Decimal?               @db.Decimal(14, 2)
+  // Pista de UI: el monto cambia mes a mes y debe revisarse al pagar (luz, agua).
+  variableAmount Boolean                @default(false)
+  startDate      DateTime?              @db.Date
+  nextDueDate    DateTime?              @db.Date
+  createdAt      DateTime               @default(now())
+
+  user     User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments ServicePayment[]
+
+  @@index([userId])
+  @@index([recurring, nextDueDate])
+}
+
+model ServicePayment {
+  id        String               @id @default(uuid())
+  serviceId String
+  amount    Decimal              @db.Decimal(14, 2)
+  currency  String               @default("BOB")
+  dueDate   DateTime             @db.Date
+  paidDate  DateTime?            @db.Date
+  status    ServicePaymentStatus @default(PENDING)
+  createdAt DateTime             @default(now())
+  updatedAt DateTime             @updatedAt
+
+  service HouseholdService @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@index([serviceId, dueDate])
+}
+
+// Deuda/pasivo del usuario: lo que TÚ debes (hipoteca, crédito de auto). Opuesto a Loan (por cobrar).
+// US13, ver specs/001-finanzas-360-mvp/extensions/debts.md. La cuota se autogenera como DebtPayment PENDING.
+model Debt {
+  id                String                @id @default(uuid())
+  userId            String
+  creditor          String
+  description       String?
+  principal         Decimal               @db.Decimal(14, 2)
+  currency          String                @default("BOB")
+  interestRate      Decimal?              @db.Decimal(14, 4)
+  installmentAmount Decimal               @db.Decimal(14, 2)
+  installments      Int
+  frequency         SubscriptionFrequency @default(MONTHLY)
+  startDate         DateTime              @db.Date
+  nextDueDate       DateTime              @db.Date
+  status            DebtStatus            @default(ACTIVE)
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  user     User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  payments DebtPayment[]
+
+  @@index([userId, status])
+  @@index([status, nextDueDate])
+}
+
+model DebtPayment {
+  id        String               @id @default(uuid())
+  debtId    String
+  amount    Decimal              @db.Decimal(14, 2)
+  currency  String               @default("BOB")
+  dueDate   DateTime             @db.Date
+  paidDate  DateTime?            @db.Date
+  status    ServicePaymentStatus @default(PENDING)
+  note      String?
+  createdAt DateTime             @default(now())
+
+  debt Debt @relation(fields: [debtId], references: [id], onDelete: Cascade)
+
+  @@unique([debtId, dueDate])
+  @@index([debtId, dueDate])
+}
+
+model AuditLog {
+  id        String      @id @default(uuid())
+  userId    String
+  action    AuditAction
+  entity    String
+  entityId  String
+  snapshot  Json?
+  createdAt DateTime    @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+}

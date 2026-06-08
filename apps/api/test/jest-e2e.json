@@ -1,0 +1,13 @@
+{
+  "moduleFileExtensions": ["js", "json", "ts"],
+  "rootDir": "..",
+  "testEnvironment": "node",
+  "maxWorkers": 1,
+  "testRegex": "(\\.e2e-spec\\.ts$|integration/.*\\.spec\\.ts$)",
+  "transform": {
+    "^.+\\.ts$": ["ts-jest", { "tsconfig": "tsconfig.json" }]
+  },
+  "moduleNameMapper": {
+    "^@finanzas360/shared$": "<rootDir>/../../packages/shared/src/index.ts"
+  }
+}
